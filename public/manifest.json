@@ -2,7 +2,7 @@
 {
   "name": "WAiNK",
   "short_name": "WAiNK",
-  "description": "Real-world vehicle intelligence scanner",
+  "description": "Real-world vehicle intelligence scanner and diagnostic system.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,10 +11,10 @@
   "theme_color": "#1E1528",
   "icons": [
     {
-      "src": "/waink-icon.svg",
+      "src": "/waink-icon.png",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
