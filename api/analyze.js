@@ -1,7 +1,7 @@
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+    return res.status(405).json({ error: "Method not allowed." });
   }
 
   try {
@@ -9,104 +9,53 @@ export default async function handler(req, res) {
 
     if (!apiKey) {
       return res.status(500).json({
-        error: "GEMINI_API_KEY is missing in Vercel."
+        error: "GEMINI_API_KEY is missing from Vercel environment variables."
       });
     }
 
-    // Match the exact properties sent by your src.jsx.
-    const body = req.body || {};
-
-    let imageBase64 =
-      body.imageBase64 ||
-      body.image ||
-      body.photo ||
-      body.frame;
-
-    const mimeType = body.mimeType || "image/jpeg";
+    const { imageBase64, mimeType = "image/jpeg" } = req.body || {};
 
     if (!imageBase64) {
-      return res.status(400).json({
-        error: "No image received from WAiNK."
-      });
-    }
-
-    // Remove data URL prefix if one is included.
-    if (imageBase64.startsWith("data:")) {
-      imageBase64 = imageBase64.split(",")[1];
+      return res.status(400).json({ error: "No image was received." });
     }
 
     const prompt = `
-You are WAiNK, an advanced fictional vehicle identification system.
+Identify the main vehicle in this image.
 
-Analyze the attached vehicle photograph.
+If there is no clearly visible vehicle, return:
+{"vehicle_found": false}
 
-Return ONLY one valid JSON object.
-Do not use Markdown or code fences.
-
-Use EXACTLY these property names:
+Otherwise return ONLY one valid JSON object with these exact fields:
 
 {
   "vehicle_found": true,
-  "make": "Toyota",
-  "model": "Camry",
-  "model_year": 2022,
-  "trim": "SE",
-  "body_style": "Sedan",
+  "model_year": 0,
+  "make": "string",
+  "model": "string",
+  "trim": "string",
+  "body_style": "string",
   "lights_on": false,
-  "condition_percent": 94,
-  "rarity_tier": "COMMON",
-  "market_value_usd": 25000,
-  "trade_in_value_usd": 21000,
-  "engine_powertrain": "2.5L 4-Cylinder",
-  "horsepower": 203,
-  "torque_lb_ft": 184,
-  "zero_to_60_seconds": 7.5,
-  "drivetrain": "FWD",
-  "alarmed": true
+  "condition_percent": 0,
+  "rarity_tier": "string",
+  "market_value_usd": 0,
+  "trade_in_value_usd": 0,
+  "engine_powertrain": "string",
+  "horsepower": 0,
+  "torque_lb_ft": 0,
+  "zero_to_60_seconds": 0,
+  "drivetrain": "string"
 }
 
-IMPORTANT INSTRUCTIONS:
-
-VEHICLE IDENTIFICATION:
-Identify the vehicle's make, model, model year, trim and body style.
-
-CONDITION:
-Estimate exterior condition from visible appearance.
-Return a number from 0 to 100.
-
-RARITY:
-Choose one:
-COMMON, UNCOMMON, RARE, VERY RARE, EXTREMELY RARE.
-
-VALUES:
-Return market_value_usd and trade_in_value_usd
-as numbers only, without dollar signs.
-Estimate based on the identified vehicle.
-
-POWERTRAIN:
-Identify the engine or powertrain.
-Include horsepower and torque_lb_ft as numbers.
-Estimate zero_to_60_seconds as a number.
-
-DRIVETRAIN:
-Use one of:
-FWD, RWD, AWD, 4WD, UNKNOWN.
-
-LIGHTS:
-Set lights_on to true only when vehicle lights
-are visibly illuminated.
-Otherwise false.
-
-ALARM:
-Return alarmed as a boolean.
-
-IMPORTANT:
-- Include EVERY property listed above.
-- Never leave properties out.
-- Use reasonable estimates when exact specifications
-  cannot be identified.
-- Do not return null or empty strings.
-- If no vehicle is visible, set vehicle_found to false.
+Rules:
+- Estimate the model year, make, model, trim, and specifications.
+- Use your best estimate when exact details cannot be determined.
+- Do not invent visible features with certainty.
+- lights_on is true only when the vehicle's exterior lights are visibly illuminated.
+- condition_percent is an estimate from 0 to 100.
+- rarity_tier should be COMMON, UNCOMMON, RARE, or VERY RARE.
+- Values must be numbers, not strings.
+- Use 0 when a specification cannot reasonably be estimated.
+- Do not include Markdown or explanations.
 `;
 
     const response = await fetch(
@@ -119,6 +68,7 @@ IMPORTANT:
         },
         body: JSON.stringify({
           model: "gemini-3.5-flash-lite",
+          store: false,
           input: [
             {
               type: "text",
@@ -126,11 +76,10 @@ IMPORTANT:
             },
             {
               type: "image",
-              data: imageBase64,
+              data: imageBase64.replace(/^data:image\/[^;]+;base64,/, ""),
               mime_type: mimeType
             }
-          ],
-          store: false
+          ]
         })
       }
     );
@@ -139,105 +88,78 @@ IMPORTANT:
 
     if (!response.ok) {
       console.error("Gemini API error:", result);
-
       return res.status(response.status).json({
-        error:
-          result.error?.message ||
-          "Gemini vehicle analysis failed."
+        error: result.error?.message || "Gemini could not analyze the image."
       });
     }
 
-    // Extract generated text from Interactions API.
-    let output = result.output_text || "";
+    let outputText = result.output_text || "";
 
-    if (!output && Array.isArray(result.steps)) {
+    if (!outputText && Array.isArray(result.steps)) {
       for (const step of result.steps) {
         if (step.type === "model_output") {
-          for (const item of step.content || []) {
-            if (item.type === "text") {
-              output += item.text || "";
-            }
+          if (typeof step.content === "string") {
+            outputText += step.content;
+          } else if (Array.isArray(step.content)) {
+            outputText += step.content
+              .filter(part => part.type === "text")
+              .map(part => part.text || "")
+              .join("");
           }
         }
       }
     }
 
-    if (!output.trim()) {
-      console.error("Gemini response:", result);
-
-      return res.status(502).json({
-        error: "Gemini returned an empty response."
+    if (!outputText) {
+      console.error("Gemini returned no text:", result);
+      return res.status(500).json({
+        error: "Gemini returned an empty response. Try scanning again."
       });
     }
 
-    output = output
+    const cleaned = outputText
       .replace(/```json/gi, "")
       .replace(/```/g, "")
       .trim();
 
-    const firstBrace = output.indexOf("{");
-    const lastBrace = output.lastIndexOf("}");
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
 
-    if (firstBrace < 0 || lastBrace < firstBrace) {
-      return res.status(502).json({
-        error: "Gemini returned invalid vehicle data."
+    if (start === -1 || end === -1) {
+      return res.status(500).json({
+        error: "Gemini returned an unreadable vehicle report."
       });
     }
 
-    const car = JSON.parse(
-      output.slice(firstBrace, lastBrace + 1)
-    );
+    const vehicle = JSON.parse(cleaned.slice(start, end + 1));
 
-    if (car.vehicle_found === false) {
-      return res.status(200).json({
-        vehicle_found: false
-      });
+    if (!vehicle.vehicle_found) {
+      return res.status(200).json({ vehicle_found: false });
     }
 
-    // Return the exact field names your frontend expects.
-    const vehicle = {
+    return res.status(200).json({
       vehicle_found: true,
-      make: car.make || "Unknown",
-      model: car.model || "Unknown",
-      model_year: Number(car.model_year) || 0,
-      trim: car.trim || "Unknown",
-      body_style: car.body_style || "Unknown",
-
-      lights_on: car.lights_on === true,
-
-      condition_percent:
-        Number(car.condition_percent) || 0,
-
-      rarity_tier: car.rarity_tier || "UNCOMMON",
-
-      market_value_usd:
-        Number(car.market_value_usd) || 0,
-
-      trade_in_value_usd:
-        Number(car.trade_in_value_usd) || 0,
-
-      engine_powertrain:
-        car.engine_powertrain || "Unknown",
-
-      horsepower: Number(car.horsepower) || 0,
-
-      torque_lb_ft: Number(car.torque_lb_ft) || 0,
-
-      zero_to_60_seconds:
-        Number(car.zero_to_60_seconds) || 0,
-
-      drivetrain: car.drivetrain || "UNKNOWN",
-
-      alarmed: car.alarmed === true
-    };
-
-    return res.status(200).json(vehicle);
-
+      model_year: Number(vehicle.model_year) || 0,
+      make: vehicle.make || "Unknown",
+      model: vehicle.model || "Unknown",
+      trim: vehicle.trim || "Unknown",
+      body_style: vehicle.body_style || "Unknown",
+      lights_on: vehicle.lights_on === true,
+      condition_percent: Number(vehicle.condition_percent) || 0,
+      rarity_tier: vehicle.rarity_tier || "UNKNOWN",
+      market_value_usd: Number(vehicle.market_value_usd) || 0,
+      trade_in_value_usd: Number(vehicle.trade_in_value_usd) || 0,
+      engine_powertrain: vehicle.engine_powertrain || "Unknown",
+      horsepower: Number(vehicle.horsepower) || 0,
+      torque_lb_ft: Number(vehicle.torque_lb_ft) || 0,
+      zero_to_60_seconds: Number(vehicle.zero_to_60_seconds) || 0,
+      drivetrain: vehicle.drivetrain || "Unknown"
+    });
   } catch (error) {
-    console.error("WAiNK backend error:", error);
+    console.error("VYRO server error:", error);
 
     return res.status(500).json({
-      error: error.message || "Vehicle analysis failed."
+      error: error.message || "Something went wrong analyzing the vehicle."
     });
   }
 }
