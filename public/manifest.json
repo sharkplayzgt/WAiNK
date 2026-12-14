@@ -1,0 +1,20 @@
+
+{
+  "name": "WAiNK",
+  "short_name": "WAiNK",
+  "description": "Real-world vehicle intelligence scanner",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1E1528",
+  "theme_color": "#1E1528",
+  "icons": [
+    {
+      "src": "/waink-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
