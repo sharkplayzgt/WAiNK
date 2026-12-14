@@ -1,0 +1,11 @@
+{
+  "name": "WAiNK OPTIC",
+  "short_name": "WAiNK",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080a12",
+  "theme_color": "#080a12",
+  "icons": [{"src": "/waink-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}
