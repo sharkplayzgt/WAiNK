@@ -11,11 +11,10 @@ export default async function handler(req, res) {
 
     if (!apiKey) {
       return res.status(500).json({
-        error: "GEMINI_API_KEY is missing from Vercel."
+        error: "Missing GEMINI_API_KEY in Vercel."
       });
     }
 
-    // Accept common image property names.
     const body = req.body || {};
 
     let image =
@@ -24,76 +23,63 @@ export default async function handler(req, res) {
       body.photo ||
       body.frame;
 
-    if (!image) {
+    if (!image || typeof image !== "string") {
       return res.status(400).json({
-        error: "No vehicle image was received."
+        error: "No valid image received."
       });
     }
 
-    // Remove data URL prefix if the frontend sends one.
     let mimeType = "image/jpeg";
 
-    if (typeof image === "string") {
-      const match = image.match(
-        /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.*)$/
-      );
+    const match = image.match(
+      /^data:(image\/[^;]+);base64,(.+)$/s
+    );
 
-      if (match) {
-        mimeType = match[1];
-        image = match[2];
-      }
+    if (match) {
+      mimeType = match[1];
+      image = match[2];
     }
 
     const prompt = `
-You are WAiNK, an advanced fictional vehicle scanning system.
+You are WAiNK, a fictional advanced vehicle scanning system.
 
-Analyze the vehicle in the supplied photograph.
+Analyze the vehicle in this photograph.
 
-Return ONLY valid JSON. Do not use Markdown or code fences.
-
-Use this exact structure:
+Return ONLY a valid JSON object with these fields:
 
 {
   "vehicle_found": true,
-  "make": "Vehicle manufacturer",
-  "model": "Vehicle model",
+  "make": "Toyota",
+  "model": "Camry",
   "year": 2022,
-  "trim": "Vehicle trim",
+  "trim": "SE",
   "lights_on": false,
   "lock_status": "LOCKED",
   "tracker_status": "ADVANCED",
-  "horsepower": "300 HP",
-  "zero_to_sixty": "5.2 seconds",
-  "top_speed": "155 MPH",
+  "horsepower": "203 HP",
+  "zero_to_sixty": "7.5 seconds",
+  "top_speed": "135 MPH",
   "condition": "Excellent",
-  "rarity": "Uncommon",
+  "rarity": "Common",
   "market_value": "$25,000",
   "trade_in_value": "$21,000",
   "alarm_status": "ACTIVE",
-  "description": "Short vehicle description"
+  "description": "Vehicle description"
 }
 
 RULES:
 
-1. Identify the make, model, year, and trim using
-   visible vehicle details.
-
-2. Determine whether the vehicle lights appear to be on.
-   If lights are on, lock_status must be UNLOCKED.
-   If lights are off, lock_status must be LOCKED.
-
-3. Determine tracker_status using the estimated year:
-   Before 2015 = NONE
-   2015 through 2019 = STANDARD
-   2020 or newer = ADVANCED
-
-4. Provide reasonable estimated vehicle specifications
-   and values when possible.
-
-5. If no vehicle is visible, set vehicle_found to false
-   and explain that in description.
-
-6. Return a single JSON object with all requested fields.
+- Identify the visible vehicle.
+- Estimate its year, make, model and trim.
+- If its lights are visibly on, lock_status is UNLOCKED.
+- If its lights are off, lock_status is LOCKED.
+- Before 2015: tracker_status NONE.
+- 2015-2019: tracker_status STANDARD.
+- 2020 or newer: tracker_status ADVANCED.
+- Estimate specifications and values.
+- Do not invent certainty when details cannot be determined.
+- If no vehicle is visible, vehicle_found must be false.
+- Return JSON only.
 `;
 
     const response = await fetch(
@@ -125,47 +111,70 @@ RULES:
     const result = await response.json();
 
     if (!response.ok) {
-      console.error("Gemini API error:", result);
+      console.error("Gemini error:", result);
 
       return res.status(response.status).json({
         error:
           result.error?.message ||
-          "Gemini vehicle analysis failed."
+          "Gemini request failed."
       });
     }
 
-    // Get the model's generated text.
+    // Read the actual Interactions API response.
     let output = result.output_text || "";
 
-    if (!output && Array.isArray(result.output)) {
-      output = result.output
-        .flatMap(item => item.content || [])
-        .filter(item => item.type === "text")
-        .map(item => item.text || "")
-        .join("\n");
+    if (!output && Array.isArray(result.steps)) {
+      for (const step of result.steps) {
+        if (
+          step.type === "model_output" &&
+          Array.isArray(step.content)
+        ) {
+          output += step.content
+            .filter(item => item.type === "text")
+            .map(item => item.text || "")
+            .join("\n");
+        }
+      }
     }
 
-    if (!output) {
-      return res.status(500).json({
-        error: "Gemini returned an empty response."
+    if (!output.trim()) {
+      console.error(
+        "Gemini returned no text:",
+        JSON.stringify(result)
+      );
+
+      return res.status(502).json({
+        error: "Gemini returned no text.",
+        status: result.status || "unknown"
       });
     }
 
-    // Remove accidental Markdown formatting.
     output = output
       .replace(/```json/gi, "")
       .replace(/```/g, "")
       .trim();
 
-    const vehicle = JSON.parse(output);
+    const start = output.indexOf("{");
+    const end = output.lastIndexOf("}");
+
+    if (start === -1 || end === -1) {
+      return res.status(502).json({
+        error: "Gemini did not return valid JSON.",
+        response: output
+      });
+    }
+
+    const vehicle = JSON.parse(
+      output.substring(start, end + 1)
+    );
 
     return res.status(200).json(vehicle);
 
   } catch (error) {
-    console.error("WAiNK analysis error:", error);
+    console.error("WAiNK error:", error);
 
     return res.status(500).json({
-      error: error.message || "Vehicle scanning failed."
+      error: error.message || "Vehicle analysis failed."
     });
   }
 }
